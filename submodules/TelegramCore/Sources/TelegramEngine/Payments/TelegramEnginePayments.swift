@@ -9,6 +9,11 @@ public extension TelegramEngine {
         init(account: Account) {
             self.account = account
         }
+
+        /// Changes all currently received gifts in this account's profile.
+        public func setAllProfileGiftsVisible(_ visible: Bool, cancel: Signal<Void, NoError> = .never()) -> Signal<ProfileGiftVisibilityProgress, NoError> {
+            return _internal_setAllProfileGiftsVisible(account: self.account, visible: visible, cancel: cancel)
+        }
         
         public func getBankCardInfo(cardNumber: String) -> Signal<BankCardInfo?, NoError> {
             return _internal_getBankCardInfo(account: self.account, cardNumber: cardNumber)

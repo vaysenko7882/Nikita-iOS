@@ -781,27 +781,25 @@ private final class ProgressAlertContentNode: AlertContentNode {
     }
 }
 
-public func progressAlertController(sharedContext: SharedAccountContext, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)? = nil, title: String, cancel: @escaping () -> Void) -> (AlertController, (Int64, Int64) -> Void) {
+public func progressAlertController(sharedContext: SharedAccountContext, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)? = nil, title: String, text: String = " ", progressText: ((Int64, Int64) -> String)? = nil, cancel: @escaping () -> Void) -> (AlertController, (Int64, Int64) -> Void) {
     let presentationData = updatedPresentationData?.initial ?? sharedContext.currentPresentationData.with { $0 }
     
     var dismissImpl: ((Bool) -> Void)?
-    var applyImpl: (() -> Void)?
-    
-    let actions: [TextAlertAction] = [TextAlertAction(type: .defaultAction, title: "Cancel", action: {
+    let actions: [TextAlertAction] = [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_Cancel, action: {
         dismissImpl?(true)
-        applyImpl?()
+        cancel()
     })]
     
-    let contentNode = ProgressAlertContentNode(theme: AlertControllerTheme(presentationData: presentationData), ptheme: presentationData.theme, strings: presentationData.strings, actions: actions, title: "Downloading...", text: " ")
+    let contentNode = ProgressAlertContentNode(theme: AlertControllerTheme(presentationData: presentationData), ptheme: presentationData.theme, strings: presentationData.strings, actions: actions, title: title.isEmpty ? "Downloading..." : title, text: text)
     
     let updateProgress: (Int64, Int64) -> Void = { [weak contentNode] current, total in
         if let contentNode {
-            contentNode.text = "\(dataSizeString(Int(current), formatting: DataSizeStringFormatting(presentationData: presentationData))) of \(dataSizeString(Int(total), formatting: DataSizeStringFormatting(presentationData: presentationData)))"
+            if let progressText {
+                contentNode.text = progressText(current, total)
+            } else {
+                contentNode.text = "\(dataSizeString(Int(current), formatting: DataSizeStringFormatting(presentationData: presentationData))) of \(dataSizeString(Int(total), formatting: DataSizeStringFormatting(presentationData: presentationData)))"
+            }
         }
-    }
-    applyImpl = {
-        dismissImpl?(true)
-        cancel()
     }
     
     let controller = AlertController(theme: AlertControllerTheme(presentationData: presentationData), contentNode: contentNode)
