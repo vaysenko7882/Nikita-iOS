@@ -12,8 +12,7 @@ func profileGiftVisibilityFailure(_ description: String) -> ProfileGiftVisibilit
     return .network
 }
 
-func profileGiftVisibilityEntry(flags: Int32, savedId: Int64?, msgId: Int32?, accountPeerId: EnginePeer.Id) -> (reference: StarGiftReference?, visible: Bool)? {
-    if (flags & (1 << 9)) != 0 { return nil }
+func profileGiftVisibilityEntry(flags: Int32, savedId: Int64?, msgId: Int32?, accountPeerId: EnginePeer.Id) -> (reference: StarGiftReference?, visible: Bool) {
     let reference: StarGiftReference?
     if let savedId {
         reference = .peer(peerId: accountPeerId, id: savedId)
@@ -40,11 +39,9 @@ func _internal_setAllProfileGiftsVisible(account: Account, visible: Bool, cancel
                 for gift in data.gifts {
                     switch gift {
                     case let .savedStarGift(data):
-                        // Refunded gifts cannot be changed. A message reference
-                        // needs only its msgId; anonymous senders are supported.
-                        if let gift = profileGiftVisibilityEntry(flags: data.flags, savedId: data.savedId, msgId: data.msgId, accountPeerId: account.peerId) {
-                            gifts.append(gift)
-                        }
+                        // A message reference needs only its msgId; anonymous
+                        // senders are supported, as are downgraded gifts.
+                        gifts.append(profileGiftVisibilityEntry(flags: data.flags, savedId: data.savedId, msgId: data.msgId, accountPeerId: account.peerId))
                     }
                 }
                 return ProfileGiftVisibilityPage(gifts: gifts, nextOffset: data.nextOffset)

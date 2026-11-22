@@ -239,20 +239,21 @@ final class ProfileGiftVisibilityBatchTests: XCTestCase {
     func testAnonymousMessageAndSavedReferencesBelongToTheAccount() {
         let peerId = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(123))
         let message = profileGiftVisibilityEntry(flags: 0, savedId: nil, msgId: 37, accountPeerId: peerId)
-        XCTAssertEqual(message?.reference, .message(messageId: MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: 37)))
-        XCTAssertEqual(message?.visible, true)
+        XCTAssertEqual(message.reference, .message(messageId: MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: 37)))
+        XCTAssertEqual(message.visible, true)
         let saved = profileGiftVisibilityEntry(flags: 1 << 5, savedId: 99, msgId: 37, accountPeerId: peerId)
-        XCTAssertEqual(saved?.reference, .peer(peerId: peerId, id: 99))
-        XCTAssertEqual(saved?.visible, false)
+        XCTAssertEqual(saved.reference, .peer(peerId: peerId, id: 99))
+        XCTAssertEqual(saved.visible, false)
     }
 
-    func testRefundedGiftsAreSkippedAndMissingReferencesRemainUnavailable() {
+    func testDowngradedGiftsAreIncludedAndMissingReferencesRemainUnavailable() {
         let peerId = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(123))
-        XCTAssertNil(profileGiftVisibilityEntry(flags: 1 << 9, savedId: nil, msgId: 37, accountPeerId: peerId))
+        let downgraded = profileGiftVisibilityEntry(flags: 1 << 9, savedId: nil, msgId: 37, accountPeerId: peerId)
+        XCTAssertEqual(downgraded.reference, .message(messageId: MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: 37)))
+        XCTAssertEqual(downgraded.visible, true)
         let missing = profileGiftVisibilityEntry(flags: 0, savedId: nil, msgId: nil, accountPeerId: peerId)
-        XCTAssertNotNil(missing)
-        XCTAssertNil(missing?.reference)
-        XCTAssertEqual(missing?.visible, true)
+        XCTAssertNil(missing.reference)
+        XCTAssertEqual(missing.visible, true)
     }
 
     func testFloodWaitErrorsPreserveServerDelay() {
