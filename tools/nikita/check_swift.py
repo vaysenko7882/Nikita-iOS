@@ -121,6 +121,15 @@ FILES += [
     "submodules/TelegramUI/Sources/OpenChatMessage.swift",
     "submodules/ShareController/Sources/ShareController.swift",
     "submodules/ShareController/Sources/ShareControllerNode.swift",
+    "submodules/TelegramCore/Sources/TelegramEngine/Payments/StarGiftVisibilityBatch.swift",
+    "submodules/TelegramCore/Sources/TelegramEngine/Payments/ProfileGiftVisibility.swift",
+    "submodules/TelegramCore/Sources/TelegramEngine/Payments/TelegramEnginePayments.swift",
+    "submodules/TelegramCore/Sources/TelegramEngine/Payments/StarGifts.swift",
+    "submodules/TelegramCore/Sources/TelegramEngine/Payments/StarGiftsCollections.swift",
+    "submodules/TelegramCore/Tests/ProfileGiftVisibilityBatchTests.swift",
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenDisplayGiftsContextMenu.swift",
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/PeerInfoGiftsPaneNode.swift",
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/ProfileGiftVisibilityController.swift",
 ]
 for relative in FILES:
     subprocess.run(["xcrun", "swiftc", "-frontend", "-parse", str(ROOT / relative)], check=True)

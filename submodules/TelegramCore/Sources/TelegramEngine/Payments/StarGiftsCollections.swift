@@ -340,6 +340,12 @@ public final class ProfileGiftsCollectionsContext {
             return giftsContext
         }
     }
+
+    /// Refreshes visibility in every already opened gift collection.
+    public func reloadGiftContexts() {
+        self.allGiftsContext?.reload()
+        for context in self.giftsContexts.values { context.reload() }
+    }
     
     public func reload() {
         guard !self.isLoading else { return }

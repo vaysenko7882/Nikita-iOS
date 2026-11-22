@@ -127,6 +127,15 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, UIScr
     public var giftsContext: ProfileGiftsContext {
         return self.giftsListView.profileGifts
     }
+
+    public static func bulkVisibilityTitle(visible: Bool, languageCode: String) -> String {
+        return ProfileGiftVisibilityStrings(languageCode: languageCode).title(visible: visible)
+    }
+
+    public func setAllGiftsVisible(_ visible: Bool) {
+        guard self.peerId == self.context.account.peerId, case .all = self.currentCollection else { return }
+        ProfileGiftVisibilityController.start(context: self.context, gifts: self.profileGifts, collections: self.profileGiftsCollections, parent: self.parentController, visible: visible)
+    }
     
     public var openShareLink: ((String) -> Void)?
     

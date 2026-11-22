@@ -101,6 +101,24 @@ extension PeerInfoScreenNode {
                     })))
                 }
             }
+
+            if data.peer?.id == self?.context.account.peerId, let pane, case .all = pane.currentCollection {
+                if !items.isEmpty { items.append(.separator) }
+                for visible in [false, true] {
+                    items.append(.action(ContextMenuActionItem(text: PeerInfoGiftsPaneNode.bulkVisibilityTitle(visible: visible, languageCode: strings.baseLanguageCode), icon: { theme in
+                        return generateTintedImage(image: UIImage(bundleImageName: visible ? "Peer Info/ShowIcon" : "Peer Info/HideIcon"), color: theme.contextMenu.primaryColor)
+                    }, action: { [weak pane] controller, completion in
+                        if let controller {
+                            controller.dismiss(completion: { [weak pane] in
+                                pane?.setAllGiftsVisible(visible)
+                            })
+                        } else {
+                            completion(.default)
+                            pane?.setAllGiftsVisible(visible)
+                        }
+                    })))
+                }
+            }
             
             if let pane, case let .collection(id) = pane.currentCollection, let addressName = data.peer?.addressName, !addressName.isEmpty {
                 let shareAction: ContextMenuItem = .action(ContextMenuActionItem(text: strings.PeerInfo_Gifts_ShareCollection, icon: { theme in

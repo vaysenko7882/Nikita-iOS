@@ -2017,6 +2017,9 @@ private final class ProfileGiftsContextImpl {
     func reload() {
         self.gifts = []
         self.dataState = .ready(canLoadMore: true, nextOffset: nil)
+        self.filteredGifts = []
+        self.filteredCount = nil
+        self.filteredDataState = .ready(canLoadMore: true, nextOffset: nil)
         self.loadMore(reload: true)
     }
     
