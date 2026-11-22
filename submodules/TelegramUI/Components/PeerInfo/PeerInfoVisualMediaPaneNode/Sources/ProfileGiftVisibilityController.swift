@@ -5,6 +5,7 @@ import TelegramCore
 import TelegramPresentationData
 import SwiftSignalKit
 import UndoUI
+import PromptUI
 
 struct ProfileGiftVisibilityStrings {
     let russian: Bool
@@ -40,9 +41,11 @@ final class ProfileGiftVisibilityController {
     private let presentationData: PresentationData
     private let cancel = ValuePromise(false, ignoreRepeated: true)
     private let disposable = MetaDisposable()
-    private var alert: UIAlertController?
+    private var alert: AlertController?
+    private var updateProgress: ((Int64, Int64) -> Void)?
 
     static func start(context: AccountContext, gifts: ProfileGiftsContext, collections: ProfileGiftsCollectionsContext, parent: ViewController?, visible: Bool) {
+        guard let parent else { return }
         let key = ObjectIdentifier(context.account)
         guard self.active[key] == nil else {
             let languageCode = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
@@ -69,12 +72,24 @@ final class ProfileGiftVisibilityController {
     }
 
     private func start() {
-        let alert = UIAlertController(title: self.strings.title(visible: self.visible), message: self.strings.text("Загружаем список подарков…", "Loading your gifts…"), preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: self.presentationData.strings.Common_Cancel, style: .cancel, handler: { [weak self] _ in
+        guard let parent = self.parent else {
+            Self.active.removeValue(forKey: ObjectIdentifier(self.context.account))
+            return
+        }
+        let strings = self.strings
+        let (alert, updateProgress) = progressAlertController(sharedContext: self.context.sharedContext, title: strings.title(visible: self.visible), text: strings.text("Загружаем список подарков…", "Loading your gifts…"), progressText: { current, total in
+            strings.text("Обработано: \(current) из \(total)", "Processed: \(current) of \(total)")
+        }, cancel: { [weak self] in
             self?.cancel.set(true)
-        }))
+        })
+        let dismissed = alert.dismissed
+        alert.dismissed = { [weak self] outside in
+            dismissed?(outside)
+            self?.cancel.set(true)
+        }
         self.alert = alert
-        self.context.sharedContext.applicationBindings.presentNativeController(alert)
+        self.updateProgress = updateProgress
+        parent.present(alert, in: .window(.root))
         self.disposable.set((self.context.engine.payments.setAllProfileGiftsVisible(self.visible, cancel: self.cancel.get() |> filter { $0 } |> map { _ in () })
         |> deliverOnMainQueue).start(next: { [weak self] progress in
             self?.update(progress)
@@ -86,7 +101,7 @@ final class ProfileGiftVisibilityController {
         case .loading:
             break
         case let .updating(changed, total):
-            self.alert?.message = self.strings.text("Обработано: \(changed) из \(total)", "Processed: \(changed) of \(total)")
+            self.updateProgress?(Int64(changed), Int64(total))
         case let .completed(changed, unavailable):
             var text: String
             if changed == 0 && unavailable == 0 {
@@ -121,6 +136,7 @@ final class ProfileGiftVisibilityController {
         self.disposable.dispose()
         let alert = self.alert
         self.alert = nil
+        self.updateProgress = nil
         let showResult = { [self] in
             if let parent = self.parent {
                 parent.present(UndoOverlayController(presentationData: self.presentationData, content: .info(title: nil, text: text, timeout: 6.0, customUndoText: nil), elevatedLayout: true, animateInAsReplacement: false, action: { _ in return false }), in: .window(.root))
@@ -129,7 +145,7 @@ final class ProfileGiftVisibilityController {
             }
         }
         if let alert, alert.presentingViewController != nil {
-            alert.dismiss(animated: true, completion: showResult)
+            alert.dismiss(completion: showResult)
         } else {
             showResult()
         }
