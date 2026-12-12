@@ -1,0 +1,160 @@
+name: Download SleepTracker IPA
+on:
+  push:
+    branches: [ipa/sleeptracker-20261212]
+    paths: [.github/workflows/download-sleeptracker.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sleeptracker-ipa-export
+  cancel-in-progress: false
+jobs:
+  export:
+    name: Download SleepTracker from Apple
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Install verified IPATool
+        id: tool
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=2.8.1
+          archive="ipatool-${version}-linux-amd64.tar.gz"
+          release="https://github.com/majd/ipatool/releases/download/v${version}"
+          mkdir -p "$RUNNER_TEMP/ipatool-release"
+          cd "$RUNNER_TEMP/ipatool-release"
+          curl --fail --location --silent --show-error --retry 2 "$release/$archive" --output "$archive"
+          curl --fail --location --silent --show-error --retry 2 "$release/$archive.sha256sum" --output "$archive.sha256sum"
+          expected="$(awk 'NR == 1 {print $1}' "$archive.sha256sum")"
+          [[ "$expected" =~ ^[[:xdigit:]]{64}$ ]]
+          printf '%s  %s\n' "$expected" "$archive" | sha256sum --check
+          tar -xzf "$archive"
+          mapfile -t binaries < <(find . -type f \( -name ipatool -o -name "ipatool-${version}-linux-amd64" \))
+          test "${#binaries[@]}" -eq 1
+          install -m 755 "${binaries[0]}" "$RUNNER_TEMP/ipatool"
+          "$RUNNER_TEMP/ipatool" --version
+          "$RUNNER_TEMP/ipatool" download --help >/dev/null
+          printf 'binary=%s\n' "$RUNNER_TEMP/ipatool" >> "$GITHUB_OUTPUT"
+
+      - name: Check Apple Account credentials
+        shell: bash
+        env:
+          APPLE_ID: ${{ secrets.IPA_APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.IPA_APPLE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$APPLE_ID" || -z "$APPLE_PASSWORD" ]]; then
+            cat >> "$GITHUB_STEP_SUMMARY" <<'TEXT'
+          IPA пока не скачан. Для загрузки с серверов Apple нужен вход в Apple ID.
+
+          Откройте настройки репозитория и добавьте repository secrets `IPA_APPLE_ID` и `IPA_APPLE_PASSWORD`. Если Apple запросит двухфакторное подтверждение, добавьте свежий код в `IPA_APPLE_2FA_CODE`.
+
+          Затем повторите этот запуск кнопкой Re-run all jobs. Пароль и код не нужно писать в чат или коммитить в файлы.
+
+          Полученный файл будет зашифрован перед сохранением в артефакты этого публичного репозитория.
+          TEXT
+            echo '::error::Apple Account sign-in is required. Add IPA_APPLE_ID and IPA_APPLE_PASSWORD as repository secrets, then rerun.'
+            exit 1
+          fi
+
+      - name: Sign in, download and encrypt IPA
+        shell: bash
+        env:
+          APPLE_ID: ${{ secrets.IPA_APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.IPA_APPLE_PASSWORD }}
+          APPLE_2FA_CODE: ${{ secrets.IPA_APPLE_2FA_CODE }}
+          IPATOOL_BINARY: ${{ steps.tool.outputs.binary }}
+        run: |
+          set -euo pipefail
+          export_dir="$RUNNER_TEMP/sleeptracker-private"
+          mkdir -m 700 -p "$export_dir"
+          keychain_password="$(openssl rand -hex 32)"
+          printf '::add-mask::%s\n' "$keychain_password"
+          cleanup_sleeptracker_export() {
+            "$IPATOOL_BINARY" --non-interactive --keychain-passphrase "$keychain_password" auth revoke >/dev/null 2>&1 || true
+            rm -f -- "$export_dir/SleepTracker.ipa" "$export_dir/login.log" "$export_dir/account.log" "$export_dir/download.log"
+          }
+          trap cleanup_sleeptracker_export EXIT
+          login_args=(--non-interactive --keychain-passphrase "$keychain_password" auth login --email "$APPLE_ID" --password "$APPLE_PASSWORD")
+          if [[ -n "$APPLE_2FA_CODE" ]]; then
+            login_args+=(--auth-code "$APPLE_2FA_CODE")
+          fi
+          if ! "$IPATOOL_BINARY" "${login_args[@]}" >"$export_dir/login.log" 2>&1; then
+            echo '::error::Apple sign-in failed. Check the Apple ID, password and current 2FA code in repository secrets.'
+            exit 1
+          fi
+          if ! "$IPATOOL_BINARY" --non-interactive --keychain-passphrase "$keychain_password" auth info >"$export_dir/account.log" 2>&1; then
+            echo '::error::Apple sign-in is incomplete. Add a fresh IPA_APPLE_2FA_CODE and rerun.'
+            exit 1
+          fi
+          if ! "$IPATOOL_BINARY" --non-interactive --keychain-passphrase "$keychain_password" download --app-id 1551928101 --purchase --output "$export_dir/SleepTracker.ipa" >"$export_dir/download.log" 2>&1; then
+            echo '::error::Apple did not provide the app package. Check that the app is available to this Apple Account.'
+            exit 1
+          fi
+          python3 - "$export_dir/SleepTracker.ipa" <<'PYTHON'
+          from pathlib import Path
+          import hashlib
+          import os
+          import plistlib
+          import sys
+          import zipfile
+          path = Path(sys.argv[1])
+          with zipfile.ZipFile(path) as archive:
+              info_files = [name for name in archive.namelist() if name.startswith('Payload/') and name.endswith('.app/Info.plist') and name.count('/') == 2]
+              if len(info_files) != 1:
+                  raise SystemExit('Expected one main iPhone application in the IPA.')
+              info = plistlib.loads(archive.read(info_files[0]))
+              if info.get('CFBundleIdentifier') != 'com.leapfitness.Sleeptracker':
+                  raise SystemExit('The downloaded IPA has an unexpected bundle identifier.')
+              if archive.testzip() is not None:
+                  raise SystemExit('The downloaded IPA failed the ZIP integrity check.')
+          digest = hashlib.file_digest(path.open('rb'), 'sha256').hexdigest()
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+              summary.write('Скачан пакет SleepTracker с серверов Apple.\n\n')
+              summary.write(f"Версия `{info.get('CFBundleShortVersionString', 'unknown')}`, сборка `{info.get('CFBundleVersion', 'unknown')}`.\n\n")
+              summary.write(f'SHA-256 исходного IPA `{digest}`.\n\n')
+              summary.write('Пакет будет сохранён в зашифрованном виде. Для получения IPA нужен закрытый ключ, который остался вне GitHub.\n')
+          PYTHON
+          cat > "$export_dir/recipient-cert.pem" <<'CERTIFICATE'
+          -----BEGIN CERTIFICATE-----
+          MIIEJTCCAo2gAwIBAgIUJJEV2Hl7W8n4IVnaujcEao4v5PswDQYJKoZIhvcNAQEL
+          BQAwIjEgMB4GA1UEAwwXU2xlZXBUcmFja2VyIElQQSBleHBvcnQwHhcNMjYxMjEy
+          MTUwMDI2WhcNMjcwMTExMTUwMDI2WjAiMSAwHgYDVQQDDBdTbGVlcFRyYWNrZXIg
+          SVBBIGV4cG9ydDCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBAJnCK2TT
+          blQevdzjuxYmFrjovLd1FltICExoj3cJu04KLYUrs81Auz/XBa2sfGdC3eZqR0CA
+          AhB7xB2I8y/gctguE8SXqvvt9vFyW9MyfK9GJvRYHQcuIJCsbJeDyJc8Ww1mwYBN
+          E7nXzmD9tVMiSBHJzE20D+z3v+Zh/nKpXFramMQPofh+EigGu6X4SiEIEfjN84LM
+          9SdvEbn9TZGx+xhlfn5kKGw7dCqKve2Gj7kO/7pMVZwGROKMGDgxXl64psuzc/oq
+          8CKb1QSQWFSNbXhVBfOK3cK1ukg/fQ41QBqk3MCU9rHyfyh5T0ckXleFKF7JB5AB
+          YhOAR96ekz6Mi4AQHVgG45hp/O2/r1NodU8ipe84XAuTFyZmRcRnlM/X7aNHX3eX
+          tWhKXmwLGvM7UdLbNRQewaf4ovAhjZ5qx1UozGwsAysJnOiPYqBiF3jip7B/2f8n
+          zVWuM8W7Gn2uS2ndT27JaqMwbGJwoj9cRPC5bK3C+THseCxjVJ/APcGVEwIDAQAB
+          o1MwUTAdBgNVHQ4EFgQUkDrtr0Gn+04tPZ6cc9cIXNHEqQkwHwYDVR0jBBgwFoAU
+          kDrtr0Gn+04tPZ6cc9cIXNHEqQkwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0B
+          AQsFAAOCAYEAPMlksMgGSqcaMvanbhjYorvGJQb0FTheSbe1m7j+5RJxW0nwOjZ4
+          7UohHpmvMf9fYQYOmaLOdlM5umrhIAlIeu/fCau7SFfwrJvCiDlDNg+BDeDIfsdf
+          dcTG0GOdEQ6fuB7ElTff/xSpMj6ZRdLbuzepBkt5KPuom9NYXDJccBbeD39qo34Q
+          yFpI9GD88AI8MTUBJEq0QIqSYvUx/N8YAxQ2ljlqRUrBDJDeEgADHWEf/RsLUISX
+          UVWvSEFsneNmBLSJasqOctvGjUUOHDzP8tGOwZmssWIXoI+vlq1tMmYTMHnZyewr
+          DN27lBNxLwCH6KQsZJmzwCNBrCksmR53Ky8tfdQaf44iByVXNpW5QJw/te0sl2uH
+          04tg1yggrJAD2yFFeWD62uYQgOlA+HWkTtOknDBjsE1UtE5j+92GAN+pyXSYf0lI
+          o8TTa0jcIqf+v3aiKz/Cz1Gb4pmxGymQSSiz9uV85oVxoRy9Wni3ipKmVROEFeW+
+          E3SfdqvBVvi5
+          -----END CERTIFICATE-----
+          CERTIFICATE
+          openssl cms -encrypt -binary -aes-256-cbc \
+            -in "$export_dir/SleepTracker.ipa" \
+            -out "$RUNNER_TEMP/SleepTracker.ipa.cms" -outform DER \
+            -recip "$export_dir/recipient-cert.pem" \
+            -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
+
+      - name: Save encrypted package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: SleepTracker-encrypted-${{ github.run_number }}
+          path: ${{ runner.temp }}/SleepTracker.ipa.cms
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
