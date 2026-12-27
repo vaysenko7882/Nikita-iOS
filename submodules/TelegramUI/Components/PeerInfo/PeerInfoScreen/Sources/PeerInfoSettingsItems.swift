@@ -150,6 +150,10 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
             }))
         }
         
+        items[.accounts]!.append(PeerInfoScreenDisclosureItem(id: 101, text: "Общие чаты", icon: PresentationResourcesSettings.chatFolders, action: {
+            interaction.openSettings(.unifiedChats)
+        }))
+
         items[.myProfile]!.append(PeerInfoScreenDisclosureItem(id: 0, text: presentationData.strings.Settings_MyProfile, icon: PresentationResourcesSettings.myProfile, action: {
             interaction.openSettings(.profile)
         }))

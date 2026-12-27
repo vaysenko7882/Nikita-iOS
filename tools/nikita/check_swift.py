@@ -132,6 +132,16 @@ FILES += [
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/ProfileGiftVisibilityController.swift",
     "submodules/PromptUI/Sources/PromptController.swift",
 ]
+FILES += [
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/CodeGramInboxSelection.swift",
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/CodeGramInboxCell.swift",
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/CodeGramInboxController.swift",
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift",
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift",
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift",
+    "submodules/TelegramUI/Sources/NavigateToChatController.swift",
+    "tools/nikita/tests/InboxSelectionCheck.swift",
+]
 for relative in FILES:
     subprocess.run(["xcrun", "swiftc", "-frontend", "-parse", str(ROOT / relative)], check=True)
 print(f"Swift syntax parsed: {len(FILES)} files. Full typechecking is performed by the app build.")

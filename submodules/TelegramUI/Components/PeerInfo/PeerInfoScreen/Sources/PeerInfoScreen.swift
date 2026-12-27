@@ -187,6 +187,7 @@ enum PeerInfoSettingsSection {
     case tips
     case phoneNumber
     case username
+    case unifiedChats
     case addAccount
     case logout
     case rememberPassword
@@ -7327,6 +7328,12 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
         let strings = self.presentationData.strings
         
         var items: [ContextMenuItem] = []
+        items.append(.action(ContextMenuActionItem(text: "Общие чаты", icon: { theme in
+            return UIImage(systemName: "bubble.left.and.bubble.right.fill")?.withTintColor(theme.contextMenu.primaryColor, renderingMode: .alwaysOriginal)
+        }, action: { [weak self] _, f in
+            f(.dismissWithoutContent)
+            self?.controllerNode.openSettings(section: .unifiedChats)
+        })))
         items.append(.action(ContextMenuActionItem(text: strings.Settings_AddAccount, icon: { theme in
             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Add"), color: theme.contextMenu.primaryColor)
         }, action: { [weak self] _, f in

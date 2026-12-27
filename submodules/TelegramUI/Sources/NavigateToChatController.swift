@@ -90,7 +90,7 @@ public func navigateToChatControllerImpl(_ params: NavigateToChatControllerParam
                     chatListController = controller.currentController as? ChatListControllerImpl
                 }
                 
-                if let chatListController = chatListController {
+                if let chatListController = chatListController, chatListController.context.account.id == params.context.account.id {
                     var matches = false
                     if case let .forum(peerId) = chatListController.location, peer.id == peerId {
                         matches = true
@@ -147,7 +147,7 @@ public func navigateToChatControllerImpl(_ params: NavigateToChatControllerParam
         var isFirst = true
         if params.useExisting {
             for controller in params.navigationController.viewControllers.reversed() {
-                guard let controller = controller as? ChatControllerImpl else {
+                guard let controller = controller as? ChatControllerImpl, controller.context.account.id == params.context.account.id else {
                     isFirst = false
                     continue
                 }
@@ -240,7 +240,7 @@ public func navigateToChatControllerImpl(_ params: NavigateToChatControllerParam
                     }
                     
                     if popAndComplete {
-                        if let _ = params.navigationController.viewControllers.last as? AttachmentController, let controller = params.navigationController.viewControllers[params.navigationController.viewControllers.count - 2] as? ChatControllerImpl, controller.chatLocation == params.chatLocation.asChatLocation {
+                        if let _ = params.navigationController.viewControllers.last as? AttachmentController, let controller = params.navigationController.viewControllers[params.navigationController.viewControllers.count - 2] as? ChatControllerImpl, controller.context.account.id == params.context.account.id, controller.chatLocation == params.chatLocation.asChatLocation {
                             
                         } else {
                             let _ = params.navigationController.popToViewController(controller, animated: params.animated)
@@ -276,7 +276,7 @@ public func navigateToChatControllerImpl(_ params: NavigateToChatControllerParam
         }
         if !found {
             let controller: ChatControllerImpl
-            if let chatController = params.chatController as? ChatControllerImpl {
+            if let chatController = params.chatController as? ChatControllerImpl, chatController.context.account.id == params.context.account.id {
                 controller = chatController
                 if let botStart = params.botStart {
                     controller.updateChatPresentationInterfaceState(interactive: false, { state -> ChatPresentationInterfaceState in

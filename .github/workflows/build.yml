@@ -56,6 +56,8 @@ jobs:
           python3 -m unittest discover -s server/tests -v
           bash -n server/install.sh
           python3 tools/nikita/check_swift.py
+          xcrun swiftc -O -warnings-as-errors submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/CodeGramInboxSelection.swift tools/nikita/tests/InboxSelectionCheck.swift -o "$RUNNER_TEMP/codegram-inbox-check"
+          "$RUNNER_TEMP/codegram-inbox-check"
           python3 build-system/Make/PostboxImportCheck.py
           python3 tools/nikita/check_matte_ui.py
           python3 tools/nikita/check_archive_state.py

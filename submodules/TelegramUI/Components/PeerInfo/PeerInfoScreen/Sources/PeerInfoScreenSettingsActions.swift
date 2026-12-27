@@ -218,6 +218,8 @@ extension PeerInfoScreenNode {
                 return
             }
             push(usernameSetupController(context: self.context))
+        case .unifiedChats:
+            push(CodeGramInboxController(context: self.context))
         case .addAccount:
             let _ = (activeAccountsAndPeers(context: context)
             |> take(1)
