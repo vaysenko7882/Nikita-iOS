@@ -32,7 +32,8 @@ jobs:
           "$RUNNER_TEMP/selection"
   inbox-rows:
     if: ${{ !contains(github.event.head_commit.message, '[model only]') }}
-    runs-on: xcode-27
+    # This isolated UIKit cell also targets iOS 26. The app build stays on Xcode 27.1.
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -40,8 +41,7 @@ jobs:
           persist-credentials: false
       - name: Check one shared channel, two owners and cell reuse
         run: |
-          version=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
-          sudo xcode-select -s "/Applications/Xcode_${version}.app/Contents/Developer"
+          xcodebuild -version
           bash tools/nikita/check_inbox_ui.sh "$RUNNER_TEMP/rows"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
