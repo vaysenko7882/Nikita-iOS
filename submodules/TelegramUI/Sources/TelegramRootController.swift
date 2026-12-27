@@ -72,7 +72,7 @@ private class DetailsChatPlaceholderNode: ASDisplayNode, NavigationDetailsPlaceh
     }
 }
 
-public final class TelegramRootController: NavigationController, TelegramRootControllerInterface {
+public final class TelegramRootController: NavigationController, TelegramRootControllerInterface, CodeGramInboxHost {
     private let context: AccountContext
     
     public var rootTabController: TabBarController?
@@ -175,8 +175,25 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         return self.contactsController
     }
     
+    private var unifiedController: ViewController?
+
+    public func selectCodeGramInbox(_ enabled: Bool) {
+        guard let tabs = self.rootTabController as? TabBarControllerImpl, let regular = self.chatListController,
+              let index = tabs.controllers.firstIndex(where: { $0 === self.getChatsController() }) else { return }
+        self.popToRoot(animated: false)
+        CodeGramInboxProfile.select(enabled ? self.context : nil)
+        if enabled != (self.unifiedController != nil) {
+            self.unifiedController = enabled ? CodeGramInboxProfile.make(context: self.context, item: regular.tabBarItem) : nil
+            var controllers = tabs.controllers
+            controllers[index] = self.unifiedController ?? regular
+            tabs.setControllers(controllers, selectedIndex: index)
+        } else {
+            tabs.selectedIndex = index
+        }
+    }
+
     public func getChatsController() -> ViewController? {
-        return self.chatListController
+        return self.unifiedController ?? self.chatListController
     }
     
     public func getSettingsController() -> ViewController? {
@@ -244,7 +261,9 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         if showCallsTab && interfaceSettings.showCallsShortcut {
             controllers.append(callListController)
         }
-        controllers.append(chatListController)
+        self.unifiedController = CodeGramInboxProfile.isActive(self.context) ? CodeGramInboxProfile.make(context: self.context, item: chatListController.tabBarItem) : nil
+        let displayedChats: ViewController = self.unifiedController ?? chatListController
+        controllers.append(displayedChats)
         if showNewsTab {
             controllers.append(newsController)
         }
@@ -268,8 +287,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         accountSettingsController.parentController = self
         controllers.append(accountSettingsController)
                 
-        let chatsIndex = controllers.firstIndex(where: { $0 === chatListController }) ?? 0
-        tabBarController.setControllers(controllers, selectedIndex: restoreSettignsController != nil ? (controllers.count - 1) : chatsIndex)
+        let chatsIndex = controllers.firstIndex(where: { $0 === displayedChats }) ?? 0
+        tabBarController.setControllers(controllers, selectedIndex: self.unifiedController == nil && restoreSettignsController != nil ? (controllers.count - 1) : chatsIndex)
         
         self.contactsController = contactsController
         self.callListController = callListController
@@ -297,7 +316,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         if showCallsTab && interfaceSettings.showCallsShortcut {
             controllers.append(self.callListController!)
         }
-        controllers.append(self.chatListController!)
+        controllers.append(self.getChatsController()!)
         if showNewsTab, let newsController = self.newsController {
             controllers.append(newsController)
         }
@@ -306,7 +325,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         // A removed selected tab would otherwise fall back to index 0 (Contacts): select Chats instead.
         var selectedIndex: Int?
         if let currentController = rootTabController.currentController, !controllers.contains(where: { $0 === currentController }) {
-            selectedIndex = controllers.firstIndex(where: { $0 === self.chatListController })
+            selectedIndex = controllers.firstIndex(where: { $0 === self.getChatsController() })
         }
         rootTabController.setControllers(controllers, selectedIndex: selectedIndex)
     }
@@ -320,7 +339,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             self.popToRoot(animated: false)
         }
         
-        if let index = rootTabController.controllers.firstIndex(where: { $0 is ChatListController}) {
+        if let index = rootTabController.controllers.firstIndex(where: { $0 === self.getChatsController() }) {
             rootTabController.selectedIndex = index
         }
         
@@ -649,7 +668,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         let folders: [Int64] = results.first?.options.folderIds ?? []
 
         if let rootTabController = self.rootTabController {
-            if let index = rootTabController.controllers.firstIndex(where: { $0 is ChatListController}) {
+            if let index = rootTabController.controllers.firstIndex(where: { $0 === self.getChatsController() }) {
                 rootTabController.selectedIndex = index
             }
             if forwardInfo != nil {
@@ -845,7 +864,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         
         self.popToRoot(animated: false)
     
-        if let index = rootTabController.controllers.firstIndex(where: { $0 is ChatListController }) {
+        if let index = rootTabController.controllers.firstIndex(where: { $0 === self.getChatsController() }) {
             rootTabController.selectedIndex = index
         }
     }

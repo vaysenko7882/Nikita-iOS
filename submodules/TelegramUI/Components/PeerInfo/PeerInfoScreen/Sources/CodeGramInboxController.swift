@@ -16,6 +16,28 @@ private extension CodeGramInboxSource {
     }
 }
 
+public protocol CodeGramInboxHost: AnyObject {
+    func selectCodeGramInbox(_ enabled: Bool)
+}
+
+public enum CodeGramInboxProfile {
+    public static func isActive(_ context: AccountContext) -> Bool {
+        return CodeGramInboxMode.active() == CodeGramInboxSource(context)
+    }
+
+    public static func select(_ context: AccountContext?) {
+        CodeGramInboxMode.select(context.map { CodeGramInboxSource($0) })
+    }
+
+    public static func make(context: AccountContext, item: UITabBarItem) -> ViewController {
+        let controller = CodeGramInboxController(context: context)
+        controller.tabBarItem.title = item.title ?? "Чаты"
+        controller.tabBarItem.image = item.image ?? UIImage(systemName: "bubble.left.and.bubble.right.fill")
+        controller.tabBarItem.selectedImage = item.selectedImage
+        return controller
+    }
+}
+
 private struct InboxAccount {
     let context: AccountContext
     let peer: EnginePeer
@@ -83,7 +105,7 @@ private final class InboxPeerCell: CodeGramInboxCell {
         fatalError("init(coder:) is not supported")
     }
 
-    func bind(owner: InboxAccount, chat: InboxChat?, ownerName: String, count: Int, time: String, presentation: PresentationData) {
+    func bind(owner: InboxAccount, chat: InboxChat?, ownerName: String, switching: Bool, count: Int, time: String, presentation: PresentationData) {
         let theme = presentation.theme
         self.chatKey = chat?.key
         self.source = owner.source
@@ -96,14 +118,18 @@ private final class InboxPeerCell: CodeGramInboxCell {
         } else {
             title = ownerName
         }
-        self.display(name: title, preview: chat?.preview ?? (count == 0 ? "Выбрать чаты и каналы" : "Выбрано · \(count)"),
+        self.display(name: title, preview: chat?.preview ?? (switching ? "Перейти в аккаунт" : count == 0 ? "Выбрать чаты и каналы" : "Выбрано · \(count)"),
                      owner: chat == nil ? nil : ownerName, time: time, unread: chat?.unread ?? 0, marked: chat?.marked ?? false,
                      accent: theme.list.itemAccentColor, foreground: theme.list.itemPrimaryTextColor,
                      secondary: theme.list.itemSecondaryTextColor, background: theme.list.plainBackgroundColor)
     }
 }
 
-final class CodeGramInboxController: ViewController, UITableViewDelegate, UITableViewDataSource {
+final class CodeGramInboxController: ViewController, UITableViewDelegate, UITableViewDataSource, UISearchBarDelegate {
+    private let searchBar = UISearchBar()
+    private var visibleChats: [InboxChat] = []
+    private var switchingProfile = false
+    private let primarySource: CodeGramInboxSource
     private let shared: SharedAccountContext
     private let table = UITableView(frame: .zero, style: .plain)
     private let subscriptions = DisposableSet()
@@ -123,10 +149,13 @@ final class CodeGramInboxController: ViewController, UITableViewDelegate, UITabl
     private let day = DateFormatter()
 
     init(context: AccountContext) {
+        self.primarySource = CodeGramInboxSource(context)
         self.shared = context.sharedContext
         self.presentation = context.sharedContext.currentPresentationData.with { $0 }
         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: self.presentation))
         self.title = "Общие чаты"
+        self.navigationItem.leftBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "person.2.circle"), style: .plain, target: self, action: #selector(self.showProfiles))
+        self.navigationItem.leftBarButtonItem?.accessibilityLabel = "Аккаунты"
         self.statusBar.statusBarStyle = self.presentation.theme.rootController.statusBarStyle.style
         self.clock.dateFormat = "HH:mm"
         self.day.dateFormat = "dd.MM"
@@ -146,6 +175,11 @@ final class CodeGramInboxController: ViewController, UITableViewDelegate, UITabl
     override func loadDisplayNode() {
         self.displayNode = ASDisplayNode()
         self.table.contentInsetAdjustmentBehavior = .never
+        self.searchBar.placeholder = "Поиск по чатам и аккаунтам"
+        self.searchBar.searchBarStyle = .minimal
+        self.searchBar.delegate = self
+        self.searchBar.sizeToFit()
+        self.table.keyboardDismissMode = .onDrag
         self.table.dataSource = self
         self.table.delegate = self
         self.table.register(InboxPeerCell.self, forCellReuseIdentifier: "inbox")
@@ -230,11 +264,42 @@ final class CodeGramInboxController: ViewController, UITableViewDelegate, UITabl
         }))
     }
 
-    private var showingAccounts: Bool { self.choosing || self.chats.isEmpty }
+    private var showingAccounts: Bool { self.switchingProfile || self.choosing || self.chats.isEmpty }
+
+    @objc private func showProfiles() {
+        self.switchingProfile.toggle()
+        self.choosing = false
+        self.refresh()
+        self.table.setContentOffset(CGPoint(x: 0, y: -self.table.contentInset.top), animated: false)
+    }
+
+    func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) {
+        self.refresh()
+    }
+
+    func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
+        searchBar.resignFirstResponder()
+    }
 
     private func refresh() {
+        self.title = self.switchingProfile ? "Аккаунты" : "Общие чаты"
+        let unread = self.chats.filter { $0.unread > 0 || $0.marked }.count
+        self.tabBarItem.badgeValue = unread == 0 ? nil : String(unread)
+        if self.showingAccounts {
+            self.searchBar.resignFirstResponder()
+            self.searchBar.text = nil
+            self.table.tableHeaderView = nil
+        } else if self.table.tableHeaderView == nil {
+            self.table.tableHeaderView = self.searchBar
+        }
+        let query = (self.searchBar.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        self.visibleChats = query.isEmpty ? self.chats : self.chats.filter { chat in
+            let name = chat.peer.id == chat.owner.peer.id ? self.presentation.strings.DialogList_SavedMessages :
+                chat.peer.displayTitle(strings: self.presentation.strings, displayOrder: self.presentation.nameDisplayOrder)
+            return name.localizedCaseInsensitiveContains(query) || self.label(for: chat.owner).localizedCaseInsensitiveContains(query)
+        }
         let title = self.showingAccounts ? "Готово" : "Выбрать"
-        if self.chats.isEmpty {
+        if self.chats.isEmpty && !self.switchingProfile {
             self.navigationItem.rightBarButtonItem = nil
         } else if self.navigationItem.rightBarButtonItem?.title != title {
             self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: title, style: .plain, target: self, action: #selector(self.changeMode))
@@ -245,6 +310,7 @@ final class CodeGramInboxController: ViewController, UITableViewDelegate, UITabl
 
     @objc private func changeMode() {
         self.choosing = !self.showingAccounts
+        self.switchingProfile = false
         self.refresh()
         self.table.setContentOffset(CGPoint(x: 0, y: -self.table.contentInset.top), animated: false)
     }
@@ -262,24 +328,26 @@ final class CodeGramInboxController: ViewController, UITableViewDelegate, UITabl
     }
 
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        if self.switchingProfile { return "Выберите аккаунт, чтобы открыть его обычный список чатов." }
+        if !self.showingAccounts && self.visibleChats.isEmpty { return "Чаты не найдены" }
         guard self.showingAccounts, !self.owners.isEmpty else { return nil }
         return "Выберите аккаунт и отметьте чаты и каналы. Для каждого чата будет использоваться указанный рядом аккаунт."
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        return self.showingAccounts ? self.owners.count : self.chats.count
+        return self.showingAccounts ? self.owners.count : self.visibleChats.count
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "inbox", for: indexPath) as! InboxPeerCell
-        let chat = self.showingAccounts ? nil : self.chats[indexPath.row]
+        let chat = self.showingAccounts ? nil : self.visibleChats[indexPath.row]
         let owner = chat?.owner ?? self.owners[indexPath.row]
         var time = ""
         if let chat, chat.timestamp > 0 {
             let date = Date(timeIntervalSince1970: TimeInterval(chat.timestamp))
             time = (Calendar.current.isDateInToday(date) ? self.clock : self.day).string(from: date)
         }
-        cell.bind(owner: owner, chat: chat, ownerName: self.label(for: owner),
+        cell.bind(owner: owner, chat: chat, ownerName: self.label(for: owner), switching: self.switchingProfile,
                   count: chat == nil ? self.selection.peers(for: owner.source).count : 0, time: time, presentation: self.presentation)
         return cell
     }
@@ -289,11 +357,19 @@ final class CodeGramInboxController: ViewController, UITableViewDelegate, UITabl
         guard let cell = tableView.cellForRow(at: indexPath) as? InboxPeerCell, let source = cell.source,
               let owner = self.owners.first(where: { $0.source == source }),
               self.active.contains(where: { $0 === owner.context }) else { return }
-        if self.showingAccounts {
+        self.searchBar.resignFirstResponder()
+        if self.switchingProfile {
+            if source == self.primarySource {
+                (self.shared.mainWindow?.viewController as? CodeGramInboxHost)?.selectCodeGramInbox(false)
+            } else {
+                CodeGramInboxProfile.select(nil)
+                self.shared.switchToAccount(id: owner.context.account.id, fromSettingsController: nil, withChatListController: nil)
+            }
+        } else if self.showingAccounts {
             self.chooseChats(owner: owner)
         } else if let key = cell.chatKey, key.source == source, self.selection.keys.contains(key),
                   let chat = self.chats.first(where: { $0.key == key }),
-                  let navigation = self.navigationController as? NavigationController {
+                  let navigation = self.shared.mainWindow?.viewController as? NavigationController {
             self.navigationItem.backBarButtonItem = UIBarButtonItem(title: self.label(for: owner), style: .plain, target: nil, action: nil)
             self.shared.navigateToChatController(NavigateToChatControllerParams(
                 navigationController: navigation, context: owner.context, chatLocation: .peer(chat.peer),
@@ -328,12 +404,12 @@ final class CodeGramInboxController: ViewController, UITableViewDelegate, UITabl
             self.choosing = false
             self.observeSelection()
         }))
-        self.push(picker)
+        (self.shared.mainWindow?.viewController as? NavigationController)?.pushViewController(picker, animated: true)
     }
 
     func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
-        guard !self.showingAccounts, self.chats.indices.contains(indexPath.row) else { return nil }
-        let key = self.chats[indexPath.row].key
+        guard !self.showingAccounts, self.visibleChats.indices.contains(indexPath.row) else { return nil }
+        let key = self.visibleChats[indexPath.row].key
         let remove = UIContextualAction(style: .normal, title: "Убрать") { [weak self] _, _, done in
             guard let self else { done(false); return }
             self.selection.remove(key)

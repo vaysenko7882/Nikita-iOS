@@ -65,6 +65,11 @@ extension PeerInfoScreenNode {
     }
 
     func switchToAccount(id: AccountRecordId) {
+        if id == self.context.account.id {
+            (self.context.sharedContext.mainWindow?.viewController as? CodeGramInboxHost)?.selectCodeGramInbox(false)
+            return
+        }
+        CodeGramInboxProfile.select(nil)
         self.accountsAndPeers.set(.never())
         self.context.sharedContext.switchToAccount(id: id, fromSettingsController: nil, withChatListController: nil)
     }

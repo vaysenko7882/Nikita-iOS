@@ -118,6 +118,16 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
             }))
         }
         
+        let unified = CodeGramInboxProfile.isActive(context)
+        items[.accounts]!.append(PeerInfoScreenDisclosureItem(id: 101, text: unified ? "Общие чаты ✓" : "Общие чаты", icon: PresentationResourcesSettings.chatFolders, action: {
+            interaction.openSettings(.unifiedChats)
+        }))
+        if unified, let peer = data.peer {
+            let name = peer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
+            items[.accounts]!.append(PeerInfoScreenDisclosureItem(id: 102, text: name, icon: PresentationResourcesSettings.myProfile, action: {
+                interaction.switchToAccount(context.account.id)
+            }))
+        }
         if !settings.accountsAndPeers.isEmpty {
             for (peerAccountContext, peer, badgeCount) in settings.accountsAndPeers {
                 let mappedContext = ItemListPeerItem.Context.custom(ItemListPeerItem.Context.Custom(
@@ -150,9 +160,6 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
             }))
         }
         
-        items[.accounts]!.append(PeerInfoScreenDisclosureItem(id: 101, text: "Общие чаты", icon: PresentationResourcesSettings.chatFolders, action: {
-            interaction.openSettings(.unifiedChats)
-        }))
 
         items[.myProfile]!.append(PeerInfoScreenDisclosureItem(id: 0, text: presentationData.strings.Settings_MyProfile, icon: PresentationResourcesSettings.myProfile, action: {
             interaction.openSettings(.profile)

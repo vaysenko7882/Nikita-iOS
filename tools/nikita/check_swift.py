@@ -139,6 +139,8 @@ FILES += [
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift",
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift",
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift",
+    "submodules/TelegramUI/Sources/TelegramRootController.swift",
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsTabActions.swift",
     "submodules/TelegramUI/Sources/NavigateToChatController.swift",
     "tools/nikita/tests/InboxSelectionCheck.swift",
 ]

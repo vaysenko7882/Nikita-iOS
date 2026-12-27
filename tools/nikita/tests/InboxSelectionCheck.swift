@@ -29,6 +29,13 @@ struct InboxSelectionCheck {
         precondition(state.peers(for: CodeGramInboxSource(record: -4, user: 77, test: false)).isEmpty)
         state.save(to: defaults)
         precondition(CodeGramInboxSelection.load(from: defaults) == state)
+        precondition(CodeGramInboxMode.active(in: defaults) == nil)
+        CodeGramInboxMode.select(sources[0], in: defaults)
+        precondition(CodeGramInboxMode.active(in: UserDefaults(suiteName: suite)!) == sources[0])
+        precondition(CodeGramInboxMode.active(in: defaults) != sources[1])
+        CodeGramInboxMode.select(nil, in: defaults)
+        precondition(CodeGramInboxMode.active(in: defaults) == nil)
+        precondition(CodeGramInboxSelection.load(from: defaults) == state)
         for source in sources { state.replace(source, with: []) }
         state.save(to: defaults)
         precondition(CodeGramInboxSelection.load(from: defaults).keys.isEmpty)

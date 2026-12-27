@@ -4623,7 +4623,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         self.context.sharedContext.handleTextLinkAction(context: self.context, peerId: peer.id, navigateDisposable: self.resolveUrlDisposable, controller: controller, action: action, itemLink: item)
     }
     
-    private func requestLayout(animated: Bool = false) {
+    fileprivate func requestLayout(animated: Bool = false) {
         self.headerNode.requestUpdateLayout?(animated)
     }
     
@@ -7252,6 +7252,7 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
         self.controllerNode.initialExpandPanes = false
         
         if self.isSettings {
+            self.controllerNode.requestLayout()
             preheatQrCode()
         }
     }
@@ -7328,7 +7329,7 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
         let strings = self.presentationData.strings
         
         var items: [ContextMenuItem] = []
-        items.append(.action(ContextMenuActionItem(text: "Общие чаты", icon: { theme in
+        items.append(.action(ContextMenuActionItem(text: CodeGramInboxProfile.isActive(self.context) ? "Общие чаты ✓" : "Общие чаты", icon: { theme in
             return UIImage(systemName: "bubble.left.and.bubble.right.fill")?.withTintColor(theme.contextMenu.primaryColor, renderingMode: .alwaysOriginal)
         }, action: { [weak self] _, f in
             f(.dismissWithoutContent)
@@ -7347,8 +7348,11 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
         
         //let avatarSize = CGSize(width: 28.0, height: 28.0)
         
-        items.append(.custom(AccountPeerContextItem(context: self.context, account: self.context.account, peer: primary.1, action: { _, f in
+        items.append(.custom(AccountPeerContextItem(context: self.context, account: self.context.account, peer: primary.1, action: { [weak self] _, f in
             f(.default)
+            if let self, CodeGramInboxProfile.isActive(self.context) {
+                self.controllerNode.switchToAccount(id: self.context.account.id)
+            }
         }), true))
         
         /*items.append(.action(ContextMenuActionItem(text: primary.1.displayTitle(strings: strings, displayOrder: presentationData.nameDisplayOrder), icon: { _ in nil }, iconSource: ContextMenuActionItemIconSource(size: avatarSize, signal: peerAvatarCompleteImage(account: primary.0.account, peer: primary.1, size: avatarSize)), action: { _, f in

@@ -49,3 +49,21 @@ struct CodeGramInboxSelection: Codable, Equatable {
         }
     }
 }
+
+/// Bind the last active profile to the login that hosted it.
+enum CodeGramInboxMode {
+    private static let key = "codegram.unifiedChats.activeSource.v1"
+
+    static func active(in defaults: UserDefaults = .standard) -> CodeGramInboxSource? {
+        guard let data = defaults.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(CodeGramInboxSource.self, from: data)
+    }
+
+    static func select(_ source: CodeGramInboxSource?, in defaults: UserDefaults = .standard) {
+        if let source, let data = try? JSONEncoder().encode(source) {
+            defaults.set(data, forKey: key)
+        } else {
+            defaults.removeObject(forKey: key)
+        }
+    }
+}
