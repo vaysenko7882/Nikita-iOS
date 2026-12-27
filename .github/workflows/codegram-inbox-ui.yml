@@ -1,0 +1,35 @@
+name: CodeGram unified chat rows
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/codegram-14.9-unified-chats]
+    paths:
+      - 'tools/nikita/check_inbox_ui.sh'
+      - 'tools/nikita/tests/InboxRowHarness.swift'
+      - '.github/workflows/codegram-inbox-ui.yml'
+      - 'submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/CodeGramInboxCell.swift'
+permissions:
+  contents: read
+jobs:
+  inbox-rows:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check one shared channel, two owners and cell reuse
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
+          sudo xcode-select -s "/Applications/Xcode_${version}.app/Contents/Developer"
+          bash tools/nikita/check_inbox_ui.sh "$RUNNER_TEMP/rows"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: CodeGram-inbox-rows-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/rows/*.png
+            ${{ runner.temp }}/rows/*.mp4
+            ${{ runner.temp }}/rows/*.txt
+            ${{ runner.temp }}/rows/*.log
+          retention-days: 7
