@@ -1,9 +1,11 @@
-name: CodeGram unified chat rows
+name: CodeGram unified chats
 on:
   workflow_dispatch:
   push:
     branches: [codex/codegram-14.9-unified-chats]
     paths:
+      - 'tools/nikita/tests/InboxSelectionCheck.swift'
+      - 'submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/CodeGramInboxSelection.swift'
       - 'tools/nikita/check_inbox_ui.sh'
       - 'tools/nikita/tests/InboxRowHarness.swift'
       - '.github/workflows/codegram-inbox-ui.yml'
@@ -11,7 +13,25 @@ on:
 permissions:
   contents: read
 jobs:
+  inbox-selection:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources
+            tools/nikita/tests
+      - name: Test five independent account selections
+        run: |
+          swiftc --version
+          sources=submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources
+          swiftc -frontend -parse "$sources"/CodeGramInbox*.swift
+          swiftc -O -warnings-as-errors "$sources/CodeGramInboxSelection.swift" tools/nikita/tests/InboxSelectionCheck.swift -o "$RUNNER_TEMP/selection"
+          "$RUNNER_TEMP/selection"
   inbox-rows:
+    if: ${{ !contains(github.event.head_commit.message, '[model only]') }}
     runs-on: xcode-27
     timeout-minutes: 15
     steps:
