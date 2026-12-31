@@ -9,11 +9,7 @@ concurrency:
   group: ${{ (github.ref == 'refs/heads/nikita/v2' || contains(github.event.head_commit.message, '[build ipa]') || github.event_name == 'workflow_dispatch') && 'nikita-device-build' || format('nikita-device-skipped-{0}', github.sha) }}
   cancel-in-progress: false
 jobs:
-  host-performance:
-    if: github.ref == 'refs/heads/nikita/v2' || contains(github.event.head_commit.message, '[build ipa]') || github.event_name == 'workflow_dispatch'
-    uses: ./.github/workflows/codegram-performance.yml
   build:
-    needs: host-performance
     if: github.ref == 'refs/heads/nikita/v2' || contains(github.event.head_commit.message, '[build ipa]') || github.event_name == 'workflow_dispatch'
     runs-on: xcode-27
     timeout-minutes: 360
@@ -37,6 +33,28 @@ jobs:
           sudo xcode-select -s "/Applications/Xcode_${NIKITA_XCODE}.app/Contents/Developer"
           xcodebuild -version
           df -h .
+      - name: Typecheck native helpers and measure production hot paths
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/codegram-performance"
+          {
+            xcrun swiftc --version
+            git rev-parse HEAD
+            python3 tools/nikita/check_swift.py
+            python3 tools/nikita/check_archive_state.py
+            xcrun swiftc -Osize -whole-module-optimization -warnings-as-errors submodules/TelegramUIPreferences/Sources/MessageFilterHistoryWindow.swift tools/nikita/tests/HistoryWindowCheck.swift -o "$RUNNER_TEMP/codegram-history-window-check"
+            "$RUNNER_TEMP/codegram-history-window-check" | tee "$RUNNER_TEMP/codegram-performance/history-window.json"
+          } 2>&1 | tee "$RUNNER_TEMP/codegram-performance/host-checks.log"
+      - name: Retain workload counts and host timings
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: CodeGram-host-performance-${{ github.run_number }}
+          path: ${{ runner.temp }}/codegram-performance
+          if-no-files-found: warn
+          retention-days: 14
       - name: Prepare reusable toolchain cache
         id: cache-config
         run: python3 tools/nikita/cache_settings.py prepare
