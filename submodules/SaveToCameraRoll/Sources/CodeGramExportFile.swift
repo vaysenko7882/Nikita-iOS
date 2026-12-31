@@ -15,7 +15,7 @@ public final class CodeGramExportFile {
         let url = directory.appendingPathComponent(fileName)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-            try FileManager.default.copyItem(at: URL(fileURLWithPath: sourcePath), to: url)
+            try FileManager.default.copyItem(at: URL(fileURLWithPath: sourcePath).resolvingSymlinksInPath(), to: url)
         } catch {
             try? FileManager.default.removeItem(at: directory)
             return nil
@@ -36,4 +36,76 @@ public final class CodeGramExportFile {
     }
 
     deinit { self.dispose() }
+}
+
+public enum CodeGramMediaExportFailure: Error {
+    case emptyResource
+    case copyFailed
+    case downloadFailed
+    case timedOut
+
+    public var explanation: String {
+        switch self {
+        case .emptyResource:
+            return "Файл фотографии ещё не получен или уже недоступен. Откройте фотографию полностью и повторите сохранение."
+        case .copyFailed:
+            return "Не удалось создать копию полученного файла. Проверьте свободное место на устройстве."
+        case .downloadFailed:
+            return "Не удалось получить оригинал фотографии. Файл может быть недоступен на сервере. Уже открытое изображение и доступность оригинала для загрузки могут различаться."
+        case .timedOut:
+            return "Загрузка оригинала не завершилась за 60 секунд. Проверьте подключение и повторите сохранение."
+        }
+    }
+}
+
+/// One result per export. Snapshot resource bytes before releasing their
+/// observation, and ignore late fetch errors after a local copy has succeeded.
+public final class CodeGramMediaExportPreparation {
+    private let lock = NSLock()
+    private var finished = false
+    private let completion: (Result<CodeGramExportFile, CodeGramMediaExportFailure>) -> Void
+
+    public init(completion: @escaping (Result<CodeGramExportFile, CodeGramMediaExportFailure>) -> Void) {
+        self.completion = completion
+    }
+
+    /// The caller invokes this on a worker queue while holding the resource.
+    public func snapshot(path: String, fileName: String) {
+        self.lock.lock()
+        guard !self.finished else {
+            self.lock.unlock()
+            return
+        }
+        let result: Result<CodeGramExportFile, CodeGramMediaExportFailure>
+        if let attributes = try? FileManager.default.attributesOfItem(atPath: URL(fileURLWithPath: path).resolvingSymlinksInPath().path),
+           let size = attributes[.size] as? NSNumber, size.int64Value > 0 {
+            if let file = CodeGramExportFile(sourcePath: path, fileName: fileName) {
+                result = .success(file)
+            } else {
+                result = .failure(.copyFailed)
+            }
+        } else {
+            result = .failure(.emptyResource)
+        }
+        self.finished = true
+        self.lock.unlock()
+        self.completion(result)
+    }
+
+    public func fail(_ error: CodeGramMediaExportFailure) {
+        self.lock.lock()
+        guard !self.finished else {
+            self.lock.unlock()
+            return
+        }
+        self.finished = true
+        self.lock.unlock()
+        self.completion(.failure(error))
+    }
+
+    public func cancel() {
+        self.lock.lock()
+        self.finished = true
+        self.lock.unlock()
+    }
 }

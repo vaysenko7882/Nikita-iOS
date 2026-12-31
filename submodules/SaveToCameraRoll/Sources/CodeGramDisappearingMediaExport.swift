@@ -11,37 +11,83 @@ import Display
 /// no playback/consumption side effect and no re-encoding on the main thread.
 public func exportCodeGramDisappearingMedia(context: AccountContext, message: EngineMessage,
     sourceView: UIView, failed: @escaping () -> Void) {
-    guard let media = message.media.first(where: { $0 is TelegramMediaImage || $0 is TelegramMediaFile }) else {
-        failed(); return
+    guard let media = message._asMessage().effectiveMedia.first(where: { $0 is TelegramMediaImage || $0 is TelegramMediaFile }) else {
+        codeGramExportResult(context: context, message: "В этом сообщении не найден файл для сохранения.")
+        return
     }
     let name: String
+    let resource: TelegramMediaResource
+    let contentType: MediaResourceUserContentType
     if let file = media as? TelegramMediaFile {
+        resource = file.resource
+        contentType = MediaResourceUserContentType(file: file)
         let fallback = "media." + (UTType(mimeType: file.mimeType)?.preferredFilenameExtension ?? "bin")
         let candidate = ((file.fileName ?? fallback) as NSString).lastPathComponent
         name = candidate.isEmpty || candidate == "." || candidate == ".." || candidate.utf8.count > 200 || candidate.contains("\0") ? fallback : candidate
-    } else {
+    } else if let image = media as? TelegramMediaImage, let representation = largestImageRepresentation(image.representations) {
+        resource = representation.resource
+        contentType = .image
         name = "photo.jpg"
+    } else {
+        codeGramExportResult(context: context, message: "В сообщении отсутствует ссылка на оригинал фотографии.")
+        return
     }
     let reference = AnyMediaReference.message(message: MessageReference(message._asMessage()), media: media)
-    var exported = false
-    let _ = (fetchMediaData(context: context, userLocation: .peer(message.id.peerId), mediaReference: reference)
-    |> filter { state, _ in
-        if case let .data(data) = state { return data.isComplete }
-        return false
+    let id = EngineMediaResource.Id(resource.id)
+    let worker = Queue(name: "org.codegram.media-export")
+    let preparation = Signal<CodeGramExportFile, CodeGramMediaExportFailure> { subscriber in
+        let observation = MetaDisposable()
+        let fetch = MetaDisposable()
+        let cancelled = Atomic(value: false)
+        let state = CodeGramMediaExportPreparation { result in
+            switch result {
+            case let .success(file):
+                subscriber.putNext(file)
+                subscriber.putCompletion()
+            case let .failure(error):
+                subscriber.putError(error)
+            }
+        }
+        worker.async {
+            guard !cancelled.with({ $0 }) else { return }
+            // Read the complete local original before starting any request that
+            // can fail or revalidate an expiring message reference.
+            if let path = context.engine.resources.completedResourcePath(id: id) {
+                state.snapshot(path: path, fileName: name)
+                return
+            }
+            observation.set((context.engine.resources.data(resource: EngineMediaResource(resource),
+                waitUntilFetchStatus: false, attemptSynchronously: true)
+            |> deliverOn(worker)).start(next: { data in
+                guard data.isComplete else { return }
+                // Copy in this callback, before disposing the source signal.
+                state.snapshot(path: data.path, fileName: name)
+            }))
+            fetch.set((context.engine.resources.fetch(reference: reference.resourceReference(resource),
+                userLocation: .peer(message.id.peerId), userContentType: contentType, reportResultStatus: true)
+            |> deliverOn(worker)).start(error: { _ in
+                // The observer and fetch may finish together. A local completed
+                // resource wins over a late network/reference failure.
+                if let path = context.engine.resources.completedResourcePath(id: id) {
+                    state.snapshot(path: path, fileName: name)
+                } else {
+                    state.fail(.downloadFailed)
+                }
+            }))
+        }
+        return ActionDisposable {
+            let _ = cancelled.swap(true)
+            state.cancel()
+            observation.dispose()
+            fetch.dispose()
+        }
     }
-    |> take(1)
-    |> deliverOn(Queue.concurrentDefaultQueue())
-    |> map { state, _ -> CodeGramExportFile? in
-        guard case let .data(data) = state else { return nil }
-        return CodeGramExportFile(sourcePath: data.path, fileName: name)
-    }
-    |> deliverOnMainQueue
-    |> timeout(60.0, queue: .mainQueue(), alternate: .complete())).startStandalone(next: { file in
-        guard let file else { return }
-        exported = true
+    let _ = (preparation
+    |> timeout(60.0, queue: .mainQueue(), alternate: .fail(.timedOut))
+    |> deliverOnMainQueue).startStandalone(next: { file in
         presentCodeGramExportDestinations(context: context, file: file, sourceView: sourceView, failed: failed)
-    }, completed: {
-        if !exported { failed() }
+    }, error: { error in
+        codeGramExportResult(context: context, message: error.explanation)
     })
 }
 
